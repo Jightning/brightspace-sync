@@ -196,13 +196,21 @@ File, run and storage limits default to **25 MiB / 250 MiB / 1 GiB**, configured
 under `download_limits` in `config.example.yaml`. They also cover existing file
 and attachment downloads, description images, videos, captions and temporary
 audio. The CLI or app pauses and asks whether to exceed the relevant limit.
-**No on a file limit skips only that file** and continues syncing. It will ask
-again on the next sync; the rejection is not saved. No on a run or storage limit
-stops the sync, preserves completed files and saves the manifest. Unattended runs
-skip files exceeding the file limit and stop on run or storage limits. Approvals apply only to the current run (file
-limits are approved per file); they do not rewrite your settings.
+**No on a file limit skips only that file** and continues syncing. No on a run
+or storage limit stops the sync, preserves completed files and saves the
+manifest. By default, answers apply only to the current run. Unattended runs
+decline requests they have no saved answer for.
 
-Storage accounting includes existing files under `data_dir` plus incoming file
+Run `brightspace-sync sync --rla` to save explicit **yes** and
+**no** answers and reuse them on future runs with the same flag. A saved answer
+matches the download, the kind of limit, the configured limit, and the amount
+requested. For storage, the amount is matched as displayed in the prompt. New
+requests still prompt in an interactive terminal. Pressing Enter declines once.
+Omit the flag to answer again, or remove
+`.bs_limit_answers.sqlite3` from `data_dir` to clear saved answers.
+
+Storage accounting includes existing files under `data_dir` (excluding the
+saved-answer database) plus incoming file
 bytes, conservatively retaining space for temporary replacements and video
 merges. It does not delete older files to make room. Downloads preserve 64 MiB of
 free disk space. yt-dlp runs in-process with limit hooks; unsupported unmetered

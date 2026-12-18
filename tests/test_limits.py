@@ -98,6 +98,106 @@ def test_cli_prompt_defaults_no_and_accepts_yes(monkeypatch):
     assert _confirm_download_limit(request) is True
 
 
+@pytest.mark.parametrize('kind,answer', [('file', 'y'), ('file', 'n'), ('run', 'n'),
+                                         ('storage', 'y')])
+def test_cli_reuses_explicit_limit_answer_only_with_flag(monkeypatch, tmp_path, kind, answer):
+    from brightspace_sync import cli, sync
+    from brightspace_sync.content import Stats
+    from brightspace_sync.enrollments import Course
+    cfg = Config(data_dir=tmp_path / 'data', courses_dir=tmp_path / 'courses',
+                 include={'content': True}, courses_mode='all')
+    cfg.download_limits[f'{kind}_mib'] = 1
+    monkeypatch.setattr(cli, '_prepare', lambda args: cfg)
+    monkeypatch.setattr(cli, '_interactive', lambda: True)
+    monkeypatch.setattr(sync, 'build_session', lambda *a, **k: (requests.Session(), {}))
+    monkeypatch.setattr(sync, 'list_all_courses', lambda bs: [Course(42, 'Example', '', True, True)])
+    results = []
+    size = 3 * 1024 ** 2
+
+    def content(bs, course, directory, manifest, **kwargs):
+        try:
+            bs.download_budget.transfer('notes.pdf', directory).consume(size)
+        except (DownloadSkipped, DownloadStopped):
+            results.append(False)
+            if kind != 'file':
+                raise
+        else:
+            results.append(True)
+        return Stats()
+
+    monkeypatch.setattr(sync, 'sync_content', content)
+    prompts = []
+    monkeypatch.setattr('builtins.input', lambda prompt: prompts.append(prompt) or answer)
+    expected = int(answer == 'n' and kind != 'file')
+    flag = '--rla'
+    assert cli.main(['sync']) == expected
+    assert cli.main(['sync', flag]) == expected
+    # A new run can add a few log bytes without changing the storage prompt.
+    (cfg.data_dir / 'test.log').write_text('new log entry', encoding='utf-8')
+    assert cli.main(['sync', flag]) == expected
+    assert cli.main(['sync']) == expected
+    assert results == [answer == 'y'] * 4
+    assert len(prompts) == 3
+
+    size += 1024 ** 2
+    assert cli.main(['sync', flag]) == expected
+    assert len(prompts) == 4
+
+
+@pytest.mark.parametrize('response', ['', 'typo', EOFError(), KeyboardInterrupt()])
+def test_limit_answer_is_not_saved_without_explicit_yes_or_no(monkeypatch, response):
+    from brightspace_sync.cli import _confirm_download_limit
+    request = LimitRequest('file', 'notes.pdf', 1, 2, remember_answers=True)
+
+    def input_response(prompt):
+        if isinstance(response, BaseException):
+            raise response
+        return response
+
+    monkeypatch.setattr('builtins.input', input_response)
+    assert _confirm_download_limit(request) is None
+
+
+def test_saved_file_answer_matches_the_transfer_identity_and_limit(tmp_path):
+    from brightspace_sync.limits import LimitAnswers
+    answers = LimitAnswers(tmp_path / 'answers.sqlite3', 'example')
+    original = DownloadBudget(tmp_path, 1, 99, 99, lambda _: True, answers=answers)
+    original.transfer('notes.pdf', identity=('topic:1',)).consume(3)
+
+    def prompt(request):
+        prompts.append(request.limit)
+        return False
+
+    prompts = []
+    next_run = DownloadBudget(tmp_path, 1, 99, 99, prompt, answers=answers)
+    next_run.transfer('notes.pdf', identity=('topic:1',)).consume(3)
+    for transfer in (next_run.transfer('notes.pdf', identity=('topic:2',)),
+                     next_run.transfer('notes.pdf'),
+                     DownloadBudget(tmp_path, 2, 99, 99, prompt, answers=answers)
+                     .transfer('notes.pdf', identity=('topic:1',))):
+        with pytest.raises(DownloadSkipped):
+            transfer.consume(3)
+    assert prompts == [1, 1, 2]
+
+
+def test_saved_media_answer_matches_after_temp_directory_changes(tmp_path):
+    from brightspace_sync.limits import LimitAnswers
+    answers = LimitAnswers(tmp_path / 'answers.sqlite3', 'example')
+    source = ('audio', 'video-1')
+    budget = DownloadBudget(tmp_path, 1, 99, 99, lambda _: True, answers=answers)
+    event = {'status': 'downloading', 'filename': str(tmp_path / 'first' / 'audio.m4a'),
+             'downloaded_bytes': 2}
+    progress_hook(budget, source=source)(event)
+
+    # A flagged unattended run may reuse an explicit answer, but still declines
+    # an over-limit download for which it has no answer.
+    budget = DownloadBudget(tmp_path, 1, 99, 99, answers=answers)
+    event['filename'] = str(tmp_path / 'second' / 'audio.m4a')
+    progress_hook(budget, source=source)(event)
+    with pytest.raises(DownloadSkipped):
+        progress_hook(budget, source=('audio', 'video-2'))(event)
+
+
 def test_app_prompts_on_main_thread_and_returns_answer_to_worker(monkeypatch):
     from brightspace_sync.gui.tasks import SyncWorker
     from brightspace_sync.gui.app import App

@@ -15,7 +15,7 @@ from .content import sync_content
 from .enrollments import Course, list_all_courses, select_courses
 from .grades import sync_grades
 from .manifest import Manifest
-from .limits import DownloadBudget, DownloadStopped, MIB
+from .limits import DownloadBudget, DownloadStopped, LIMIT_ANSWERS_NAME, LimitAnswers, MIB
 from .external import ExternalDownloads
 from .mapping import resolve_placements
 from .media import VideoOpts
@@ -60,6 +60,7 @@ def run_sync(
     should_stop: Optional[Callable[[], bool]] = None,
     interactive: bool = False,
     confirm_download_limit=None,
+    remember_limit_answers: bool = False,
 ) -> SyncOutcome:
     out = SyncOutcome()
     do_prune = prune or cfg.prune
@@ -76,9 +77,13 @@ def run_sync(
         return out
 
     bs = Brightspace(session, cfg)
+    answers = None
+    if remember_limit_answers and not dry_run:
+        account = str(whoami.get('Identifier') or whoami.get('UniqueName') or '')
+        answers = LimitAnswers(cfg.data_dir / LIMIT_ANSWERS_NAME, cfg.base_url, account)
     bs.download_budget = DownloadBudget(
         cfg.data_dir, *(cfg.download_limits[k] * MIB for k in ('file_mib', 'run_mib', 'storage_mib')),
-        confirm=confirm_download_limit, should_stop=stop)
+        confirm=confirm_download_limit, should_stop=stop, answers=answers)
     bs.external_options = cfg.external_downloads
     bs.external_downloads = ExternalDownloads(bs, cfg.external_downloads)
 

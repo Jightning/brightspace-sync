@@ -88,7 +88,8 @@ def download_to(
             return DownloadResult(dest_dir / fallback_name, "error", error="404 not found")
         resp.raise_for_status()
         budget = getattr(bs, 'download_budget', None)
-        transfer = budget.transfer(fallback_name, dest_dir) if budget else None
+        transfer = budget.transfer(fallback_name, dest_dir,
+                                   identity=(str(dest_dir), key, api_path, last_modified or '')) if budget else None
         length = resp.headers.get('Content-Length', '')
         if transfer and length.isdigit():
             transfer.check_size(int(length))

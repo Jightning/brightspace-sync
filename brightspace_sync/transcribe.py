@@ -114,7 +114,7 @@ def _fetch_captions(info: MediaInfo, base_url: str, budget=None) -> tuple[list, 
             "retries": 2, "socket_timeout": 30,
         }
         from .limits import progress_hook, youtube_dl_class
-        y['progress_hooks'] = [progress_hook(budget)]
+        y['progress_hooks'] = [progress_hook(budget, source=('captions', info.ytdlp_target()))]
         y['external_downloader'] = 'native'
         with youtube_dl_class(yt_dlp, budget)(y) as ydl:
             ydl.download([info.ytdlp_target()])
@@ -203,7 +203,7 @@ def _download_audio(info: MediaInfo, base_url: str, tmpdir: Path, budget=None) -
         "retries": 3, "socket_timeout": 30,
     }
     from .limits import progress_hook, youtube_dl_class
-    y['progress_hooks'] = [progress_hook(budget)]
+    y['progress_hooks'] = [progress_hook(budget, source=('audio', info.ytdlp_target()))]
     y['concurrent_fragment_downloads'] = 1
     y['hls_prefer_native'] = True
     y['external_downloader'] = 'native'

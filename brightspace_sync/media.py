@@ -266,8 +266,9 @@ def _via_api(target, out_tmpl, base_url, archive, opts: VideoOpts, progress):
     if fmt:
         y["format"] = fmt
     from .limits import progress_hook, youtube_dl_class, postprocess_hook
-    y["progress_hooks"] = [progress_hook(opts.budget)] + ([progress] if progress else [])
-    y['postprocessor_hooks'] = [postprocess_hook(opts.budget)]
+    source = ('video', target, out_tmpl)
+    y["progress_hooks"] = [progress_hook(opts.budget, source=source)] + ([progress] if progress else [])
+    y['postprocessor_hooks'] = [postprocess_hook(opts.budget, source=source)]
     if opts.budget is not None:
         # Keep transfers serial so one shared budget can pause reliably.
         y['concurrent_fragment_downloads'] = 1

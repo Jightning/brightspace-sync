@@ -276,6 +276,7 @@ def cmd_sync(args) -> int:
                       ", ".join(sorted(bad)), ", ".join(_SECTIONS))
             return 2
 
+    interactive = _interactive()
     outcome = run_sync(
         cfg,
         cli_course_ids=args.course or None,
@@ -285,8 +286,9 @@ def cmd_sync(args) -> int:
         prune=args.prune,
         skip_videos=args.skip_videos,
         transcribe=args.transcribe,
-        interactive=_interactive(),
-        confirm_download_limit=_confirm_download_limit if _interactive() else None,
+        interactive=interactive,
+        confirm_download_limit=_confirm_download_limit if interactive else None,
+        remember_limit_answers=args.remember_limit_answers,
     )
 
     if outcome.auth_failed:
@@ -300,12 +302,15 @@ def cmd_sync(args) -> int:
     return 0
 
 
-def _confirm_download_limit(request) -> bool:
+def _confirm_download_limit(request) -> bool | None:
     print("\nDownload paused: " + request.message)
     try:
-        return input("Continue beyond this limit? [y/N] ").strip().lower() in ('y', 'yes')
+        answer = input("Continue beyond this limit? [y/N] ").strip().lower()
     except (EOFError, KeyboardInterrupt):
-        return False
+        answer = ''
+    if request.remember_answers and answer not in ('y', 'yes', 'n', 'no'):
+        return None
+    return answer in ('y', 'yes')
 
 # Here are all the arguments for the cli
 def build_parser() -> argparse.ArgumentParser:
@@ -371,6 +376,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "otherwise local speech recognition)")
     sp.add_argument("--dry-run", action="store_true",
                     help="show what would happen without writing")
+    sp.add_argument("--rla", dest="remember_limit_answers", action="store_true",
+                    help="save and reuse explicit yes/no download-limit answers across flagged runs")
     sp.add_argument("--notify-on-auth-failure", action="store_true",
                     help="enables notifications (for the scheduled job)")
     sp.set_defaults(func=cmd_sync)
